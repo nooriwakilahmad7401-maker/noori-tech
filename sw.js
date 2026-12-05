@@ -1,7 +1,7 @@
 const PREFIX = 'noori-portfolio-' + self.registration.scope + '-';
-const CACHE = PREFIX + 'v2';
+const CACHE = PREFIX + 'v3';
 const HOME = new URL('index.html', self.registration.scope).href;
-const ASSETS = ['index.html','api.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png','icons/maskable-512.png','icons/apple-touch-icon.png'].map(p=>new URL(p,self.registration.scope).href);
+const ASSETS = ['index.html','api.js','manifest.webmanifest','icon-192.png','icon-512.png','maskable-512.png','apple-touch-icon.png'].map(p=>new URL(p,self.registration.scope).href);
 self.addEventListener('install', event => {event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate', event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith(PREFIX)&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim()));});
 self.addEventListener('fetch', event=>{
