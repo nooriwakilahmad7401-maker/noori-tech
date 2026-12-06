@@ -1,5 +1,5 @@
 const PREFIX = 'noori-portfolio-' + self.registration.scope + '-';
-const CACHE = PREFIX + 'v5';
+const CACHE = PREFIX + 'v6';
 const HOME = new URL('index.html', self.registration.scope).href;
 const ASSETS = ['index.html','api.js','manifest.webmanifest','icon-192.png','icon-512.png','maskable-512.png','apple-touch-icon.png'].map(p=>new URL(p,self.registration.scope).href);
 self.addEventListener('install', event => {event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS.map(url=>new Request(url,{cache:'reload'})))).then(()=>self.skipWaiting()));});
