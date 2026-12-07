@@ -2,7 +2,7 @@
 const $=s=>document.querySelector(s);let session=null,apps=[],editing=null,versionApp=null,editingVersion=null,busy=false;
 function status(s){$('#status').textContent=s||''}function E(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}function B(text,fn,cls){const b=E('button',text,cls);b.type='button';b.onclick=()=>run(fn);return b}function url(value){if(!value.trim())return null;const u=httpsURL(value.trim());if(!u)throw Error('Use a valid HTTPS URL.');return u}async function run(fn){if(busy)return;busy=true;$('#reviewFilter').disabled=true;const buttons=[...document.querySelectorAll('button')].filter(b=>!b.disabled&&!['reviewPrev','reviewNext'].includes(b.id));buttons.forEach(b=>b.disabled=true);try{status('');await fn()}catch(e){status(e.message||'Request failed.')}finally{busy=false;$('#reviewFilter').disabled=false;buttons.forEach(b=>b.disabled=false)}}
 async function request(path,opts={}){if(!session)throw Error('Sign in first.');if(session.expires_at<=Date.now()/1000+30){try{const data=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}});session={...data,expires_at:data.expires_at||Math.floor(Date.now()/1000)+data.expires_in};}catch(e){reset();throw Error('Session expired. Sign in again.');}}return api(path,{...opts,token:session.access_token})}
-function reset(){session=null;apps=[];$('#appList').replaceChildren();clearAnalytics();clearReviews();$('#dashboard').hidden=true;$('#logout').hidden=true;$('#loginPanel').hidden=false;$('#editor').hidden=true;$('#versionEditor').hidden=true;$('#password').value=''}
+function reset(){$('#pushTestForm').reset();$('#pushTestState').textContent='';session=null;apps=[];$('#appList').replaceChildren();clearAnalytics();clearReviews();$('#dashboard').hidden=true;$('#logout').hidden=true;$('#loginPanel').hidden=false;$('#editor').hidden=true;$('#versionEditor').hidden=true;$('#password').value=''}
 $('#login').onsubmit=e=>{e.preventDefault();run(async()=>{const email=$('#email').value.trim();const password=$('#password').value;$('#password').value='';const data=await api('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});session={...data,expires_at:data.expires_at||Math.floor(Date.now()/1000)+data.expires_in};try{const members=await request('/rest/v1/admins?select=user_id&user_id=eq.'+encodeURIComponent(data.user.id));if(!members.length)throw Error('This account is not an authorized administrator.');}catch(e){reset();throw e}$('#loginPanel').hidden=true;$('#dashboard').hidden=false;$('#logout').hidden=false;$('#account').textContent='Signed in: '+email;await load();status('Signed in successfully.');})};
 $('#logout').onclick=()=>run(async()=>{try{await request('/auth/v1/logout',{method:'POST'})}finally{reset();status('Signed out.')}});
 async function load(){apps=await request('/rest/v1/apps?select=*,app_versions(*)&order=created_at.desc');render();await loadAnalytics();await loadReviews()}
@@ -50,3 +50,33 @@ async function loadReviews(){
  }catch(e){state.textContent='Reviews unavailable: '+(e.message||'Request failed.');}
 }
 $('#reviewRefresh').onclick=()=>run(async()=>{reviewOffset=0;await loadReviews()});$('#reviewFilter').onchange=()=>{if(busy)return;run(async()=>{reviewOffset=0;await loadReviews()})};$('#reviewPrev').onclick=()=>run(async()=>{reviewOffset=Math.max(0,reviewOffset-reviewPage);await loadReviews()});$('#reviewNext').onclick=()=>run(async()=>{reviewOffset+=reviewPage;await loadReviews()});
+
+// Test-only push notifications: reuse the existing authenticated admin session.
+$('#pushTestForm').onsubmit = (event) => {
+  event.preventDefault();
+  if (busy || !session || $('#dashboard').hidden) return;
+  const title = $('#pushTitle').value.trim();
+  const message = $('#pushMessage').value.trim();
+  const state = $('#pushTestState');
+  if (!title || !message || title.length > 100 || message.length > 2000) {
+    state.textContent = 'Enter a valid title and message.';
+    return;
+  }
+  if (!confirm('Send this notification only to your configured test device?')) return;
+  run(async () => {
+    state.textContent = 'Sending test notification…';
+    try {
+      const result = await request('/functions/v1/send-notification', {
+        method: 'POST', body: { title, message }
+      });
+      if (result?.ok !== true || typeof result.id !== 'string' || !result.id.trim()) {
+        throw Error('The server did not confirm notification creation.');
+      }
+      state.textContent = 'Accepted by OneSignal. Check your test device. ID: ' + result.id;
+      $('#pushTestForm').reset();
+    } catch (error) {
+      if (!session) return;
+      state.textContent = 'Test not confirmed: ' + (error.message || 'Request failed.') + ' Check your device before retrying.';
+    }
+  });
+};
