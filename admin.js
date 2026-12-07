@@ -1,9 +1,9 @@
 'use strict';
 const $=s=>document.querySelector(s);let session=null,apps=[],editing=null,versionApp=null,editingVersion=null,busy=false;
-function status(s){$('#status').textContent=s||''}function E(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}function B(text,fn,cls){const b=E('button',text,cls);b.type='button';b.onclick=()=>run(fn);return b}function url(value){if(!value.trim())return null;const u=httpsURL(value.trim());if(!u)throw Error('Use a valid HTTPS URL.');return u}async function run(fn){if(busy)return;busy=true;$('#reviewFilter').disabled=true;const buttons=[...document.querySelectorAll('button')].filter(b=>!b.disabled&&!['reviewPrev','reviewNext'].includes(b.id));buttons.forEach(b=>b.disabled=true);try{status('');await fn()}catch(e){status(e.message||'Request failed.')}finally{busy=false;$('#reviewFilter').disabled=false;buttons.forEach(b=>b.disabled=false)}}
+function status(s){$('#status').textContent=s||''}function E(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}function B(text,fn,cls){const b=E('button',text,cls);b.type='button';b.onclick=()=>run(fn);return b}function url(value){if(!value.trim())return null;const u=httpsURL(value.trim());if(!u)throw Error('Use a valid HTTPS URL.');return u}async function run(fn){if(busy)return;busy=true;$('#reviewFilter').disabled=true;const buttons=[...document.querySelectorAll('button')].filter(b=>!b.disabled&&!['reviewPrev','reviewNext'].includes(b.id));buttons.forEach(b=>b.disabled=true);try{status('');await fn()}catch(e){status(e.message||'Request failed.')}finally{busy=false;$('#reviewFilter').disabled=false;buttons.forEach(b=>b.disabled=false);syncPushButton()}}
 async function request(path,opts={}){if(!session)throw Error('Sign in first.');if(session.expires_at<=Date.now()/1000+30){try{const data=await api('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:session.refresh_token}});session={...data,expires_at:data.expires_at||Math.floor(Date.now()/1000)+data.expires_in};}catch(e){reset();throw Error('Session expired. Sign in again.');}}return api(path,{...opts,token:session.access_token})}
-function reset(){$('#pushTestForm').reset();$('#pushTestState').textContent='';session=null;apps=[];$('#appList').replaceChildren();clearAnalytics();clearReviews();$('#dashboard').hidden=true;$('#logout').hidden=true;$('#loginPanel').hidden=false;$('#editor').hidden=true;$('#versionEditor').hidden=true;$('#password').value=''}
-$('#login').onsubmit=e=>{e.preventDefault();run(async()=>{const email=$('#email').value.trim();const password=$('#password').value;$('#password').value='';const data=await api('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});session={...data,expires_at:data.expires_at||Math.floor(Date.now()/1000)+data.expires_in};try{const members=await request('/rest/v1/admins?select=user_id&user_id=eq.'+encodeURIComponent(data.user.id));if(!members.length)throw Error('This account is not an authorized administrator.');}catch(e){reset();throw e}$('#loginPanel').hidden=true;$('#dashboard').hidden=false;$('#logout').hidden=false;$('#account').textContent='Signed in: '+email;await load();status('Signed in successfully.');})};
+function reset(){clearPush();session=null;apps=[];$('#appList').replaceChildren();clearAnalytics();clearReviews();$('#dashboard').hidden=true;$('#logout').hidden=true;$('#loginPanel').hidden=false;$('#editor').hidden=true;$('#versionEditor').hidden=true;$('#password').value=''}
+$('#login').onsubmit=e=>{e.preventDefault();run(async()=>{const email=$('#email').value.trim();const password=$('#password').value;$('#password').value='';const data=await api('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});session={...data,expires_at:data.expires_at||Math.floor(Date.now()/1000)+data.expires_in};try{const members=await request('/rest/v1/admins?select=user_id&user_id=eq.'+encodeURIComponent(data.user.id));if(!members.length)throw Error('This account is not an authorized administrator.');}catch(e){reset();throw e}$('#loginPanel').hidden=true;$('#dashboard').hidden=false;$('#logout').hidden=false;$('#account').textContent='Signed in: '+email;await load();await loadPush();status('Signed in successfully.');})};
 $('#logout').onclick=()=>run(async()=>{try{await request('/auth/v1/logout',{method:'POST'})}finally{reset();status('Signed out.')}});
 async function load(){apps=await request('/rest/v1/apps?select=*,app_versions(*)&order=created_at.desc');render();await loadAnalytics();await loadReviews()}
 function render(){const list=$('#appList');list.replaceChildren();if(!apps.length)list.append(E('p','No applications yet. Add your first application.','muted'));for(const a of apps){const card=E('article');const header=E('div',undefined,'line');if(httpsURL(a.icon_url)){const img=E('img',undefined,'appicon');img.src=httpsURL(a.icon_url);img.alt='';header.append(img)}header.append(E('h2',a.name),E('small',a.published?'Published':'Draft'));card.append(header,E('p',a.description||''));const actions=E('div',undefined,'line');actions.append(B('Edit',()=>openApp(a)),B(a.published?'Hide':'Publish',async()=>{await patch('apps',a.id,{published:!a.published});await load();status('Application updated.')}),B('+ Version',()=>openVersion(a)),B('Delete',async()=>{if(confirm('Delete this application, its versions and reviews? Uploaded images and GitHub files will remain.')){await remove('apps',a.id);$('#editor').hidden=true;$('#versionEditor').hidden=true;await load();status('Application deleted.')}},'danger'));card.append(actions);for(const v of (a.app_versions||[]).sort((x,y)=>new Date(y.created_at)-new Date(x.created_at))){const line=E('div',undefined,'version');line.append(E('strong',v.version),E('p',(v.published?'Published':'Draft')+' · '+(v.apk_size||'Size not set'),'muted'),B('Edit version',()=>openVersion(a,v)),B(v.published?'Hide':'Publish',async()=>{await patch('app_versions',v.id,{published:!v.published});await load();status('Version updated.')}),B('Delete version',async()=>{if(confirm('Delete this version record?')){await remove('app_versions',v.id);$('#versionEditor').hidden=true;await load();status('Version deleted.')}},'danger'));card.append(line)}list.append(card)}}
@@ -51,32 +51,38 @@ async function loadReviews(){
 }
 $('#reviewRefresh').onclick=()=>run(async()=>{reviewOffset=0;await loadReviews()});$('#reviewFilter').onchange=()=>{if(busy)return;run(async()=>{reviewOffset=0;await loadReviews()})};$('#reviewPrev').onclick=()=>run(async()=>{reviewOffset=Math.max(0,reviewOffset-reviewPage);await loadReviews()});$('#reviewNext').onclick=()=>run(async()=>{reviewOffset+=reviewPage;await loadReviews()});
 
-// Test-only push notifications: reuse the existing authenticated admin session.
-$('#pushTestForm').onsubmit = (event) => {
-  event.preventDefault();
-  if (busy || !session || $('#dashboard').hidden) return;
-  const title = $('#pushTitle').value.trim();
-  const message = $('#pushMessage').value.trim();
-  const state = $('#pushTestState');
-  if (!title || !message || title.length > 100 || message.length > 2000) {
-    state.textContent = 'Enter a valid title and message.';
-    return;
-  }
-  if (!confirm('Send this notification only to your configured test device?')) return;
-  run(async () => {
-    state.textContent = 'Sending test notification…';
-    try {
-      const result = await request('/functions/v1/send-notification', {
-        method: 'POST', body: { title, message }
-      });
-      if (result?.ok !== true || typeof result.id !== 'string' || !result.id.trim()) {
-        throw Error('The server did not confirm notification creation.');
-      }
-      state.textContent = 'Accepted by OneSignal. Check your test device. ID: ' + result.id;
-      $('#pushTestForm').reset();
-    } catch (error) {
-      if (!session) return;
-      state.textContent = 'Test not confirmed: ' + (error.message || 'Request failed.') + ' Check your device before retrying.';
-    }
-  });
-};
+
+// Notification center, using the current admin session and server-only keys.
+let broadcastEnabled=false, lastPush=null;
+const pushEndpoint='/functions/v1/notification-center';
+function syncPushButton(){ $('#pushAllSend').disabled=busy||!session||!broadcastEnabled; }
+function clearPush(){broadcastEnabled=false;lastPush=null;$('#pushTestForm').reset();$('#pushTestState').textContent='';$('#pushCount').textContent='—';$('#pushMode').textContent='Locked';$('#pushHistoryCount').textContent='—';$('#pushHistory').replaceChildren();$('#pushOverviewState').textContent='Refresh to load notification information.';syncPushButton()}
+async function loadPush(){
+ const state=$('#pushOverviewState');state.textContent='Loading…';broadcastEnabled=false;syncPushButton();
+ try{const r=await request(pushEndpoint,{method:'POST',body:{action:'overview'}});if(r?.ok!==true)throw Error('Invalid overview response.');
+ broadcastEnabled=r.broadcast_enabled===true;$('#pushMode').textContent=broadcastEnabled?'Enabled':'Locked';$('#pushCount').textContent=Number.isSafeInteger(r.subscribers)?String(r.subscribers):'Unavailable';
+ const rows=Array.isArray(r.history)?r.history:null;$('#pushHistoryCount').textContent=rows?String(rows.length):'—';const list=$('#pushHistory');list.replaceChildren();
+ if(!rows||!rows.length)list.append(E('p',rows?'No recent messages.':'History unavailable.','muted'));
+ for(const n of rows||[]){const item=E('article');item.append(E('strong',n.title||'Untitled'),E('p',n.message||''),E('small',n.queued_at?new Date(n.queued_at*1000).toLocaleString('en-GB',{timeZone:'Asia/Kabul'})+' · Kabul time':'Date unavailable'),E('p',(n.canceled?'Canceled':n.completed_at?'Completed':'Queued / processing')+' · Provider successful: '+(n.successful??'—')+' · Failed: '+(n.failed??'—')+' · Confirmed receipt: '+(n.received??'—'),'muted'));list.append(item)}
+ state.textContent='Updated '+new Date().toLocaleString('en-GB',{timeZone:'Asia/Kabul'})+(r.subscribers===null?' · Count unavailable.':'');
+ }catch(e){clearPushOverview();state.textContent='Notification center unavailable: '+(e.message||'Request failed.');}finally{syncPushButton()}
+}
+function clearPushOverview(){$('#pushCount').textContent='—';$('#pushMode').textContent='Locked';$('#pushHistoryCount').textContent='—';$('#pushHistory').replaceChildren();broadcastEnabled=false;}
+$('#pushRefresh').onclick=()=>run(loadPush);
+function sendPush(mode){if(busy||!session||$('#dashboard').hidden||(mode==='all'&&!broadcastEnabled))return;
+ const form=$('#pushTestForm');if(!form.reportValidity())return;
+ const title=$('#pushTitle').value.trim(),message=$('#pushMessage').value.trim(),rawUrl=$('#pushUrl').value.trim(),file=$('#pushImage').files[0],state=$('#pushTestState');
+ if(!title||!message){state.textContent='Enter title and message.';return;}
+ let launch;try{launch=rawUrl?url(rawUrl):null}catch(e){state.textContent=e.message;return}
+ if(file&&(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>5*1024*1024)){state.textContent='Choose PNG, JPEG or WebP, up to 5 MB.';return;}
+ if(mode==='all'){if(prompt('This sends to ALL subscribed web devices. Type SEND ALL to confirm:')!=='SEND ALL')return;}else if(!confirm('Send only to your test device?'))return;
+ const signature=JSON.stringify([mode,title,message,launch,file?.name,file?.size,file?.lastModified]);
+ run(async()=>{state.textContent='Preparing notification…';try{
+ if(!lastPush||lastPush.signature!==signature)lastPush={signature,id:crypto.randomUUID(),image:null};
+ if(file&&!lastPush.image)lastPush.image=await upload(file);
+ const body={action:'send',mode,title,message,url:launch,image:lastPush.image,request_id:lastPush.id,...(mode==='all'?{confirmation:'SEND ALL'}:{})};
+ const r=await request(pushEndpoint,{method:'POST',body});if(r?.ok!==true||r.mode!==mode||typeof r.id!=='string'||!r.id)throw Error('Creation not confirmed.');
+ state.textContent='Accepted by OneSignal · '+mode+' · ID: '+r.id+(r.partial?' · Some recipients may have been skipped.':'');lastPush=null;form.reset();await loadPush();
+ }catch(e){if(session)state.textContent='Not confirmed: '+(e.message||'Request failed.')+' Check history before retrying. Same draft retries reuse the request ID until reload.';}});
+}
+$('#pushTestForm').onsubmit=e=>{e.preventDefault();sendPush('test')};$('#pushAllSend').onclick=()=>sendPush('all');
