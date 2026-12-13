@@ -1,0 +1,32 @@
+#settings-row-security,
+#settings-row-update,
+.schedule-reminders,
+.nav-item[onclick="switchPage('pdf')"],
+.nav-item[onclick="switchPage('recordings')"] {
+    display: none !important;
+}
+
+nav .nav-item {
+    flex: 1 1 0;
+    width: auto;
+}
+
+#web-install {
+    margin: 12px 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--card-bg, var(--bg-color));
+    color: var(--text-main);
+}
+
+#web-install summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+#web-install p {
+    margin: 8px 0 0;
+    font-size: 0.9rem;
+    line-height: 1.6;
+}
